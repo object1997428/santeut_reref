@@ -50,7 +50,8 @@ dependencies {
 
 
 	//rabbitmq
-	implementation 'org.springframework.boot:spring-boot-starter-reactor-netty'
+	implementation 'org.springframework.boot:spring-boot-starter-reactor-netty' // 웹소켓 STOMP 메세지 브로커
+	implementation 'org.springframework.boot:spring-boot-starter-amqp' // 메세지큐
 }
 
 tasks.named('test') {
