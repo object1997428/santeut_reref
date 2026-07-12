@@ -72,6 +72,10 @@ public class CommunityRabbitMqConfig {
         // 수동 ACK 활성화
         factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
 
+        // 트래픽 부하시를 위해 최대 스레드 수 증가
+        factory.setConcurrentConsumers(3);
+        factory.setMaxConcurrentConsumers(10);
+
         return factory;
     }
 
