@@ -69,6 +69,9 @@ public class CommunityRabbitMqConfig {
         factory.setConnectionFactory(connectionFactory);
         factory.setMessageConverter(communityJsonMessageConverter); // 핵심: JSON 변환기 장착
 
+        // 수동 ACK 활성화
+        factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+
         return factory;
     }
 
