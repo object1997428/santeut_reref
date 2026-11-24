@@ -2,6 +2,7 @@ package com.santeut.santeut.hiking.listener;
 
 import com.santeut.santeut.hiking.dto.HikingMessage;
 import com.santeut.santeut.hiking.dto.HikingUserLocationsDto;
+import com.santeut.santeut.hiking.service.HikingSessionService;
 import com.santeut.santeut.hiking.service.HikingTrackService;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.event.EventListener;
@@ -22,10 +23,13 @@ public class WebSocketEventListener {
     private final SimpMessageSendingOperations messagingTemplate;
     private final RabbitTemplate rabbitTemplate;
     private final HikingTrackService hikingTrackService;
+    private final HikingSessionService hikingSessionService;
 
     /**
      * 비정상 퇴장 감지 및 처리
-     * 클라이언트가 브라우저를 강제로 끄거나 연결이 끊겼을 때 실행됨
+     * 정상 퇴장이 아니라서 session이 남아있다면
+     * TTL 10초를 유예로 주고
+     * zset
      */
     @EventListener
     public void handleWebSocketDisconnectListener(SessionDisconnectEvent event) {
@@ -36,36 +40,30 @@ public class WebSocketEventListener {
         String nickname = (String) accessor.getSessionAttributes().get("nickname");
         Integer partyId = (Integer) accessor.getSessionAttributes().get("partyId");
 
-        if (userId != null && nickname != null && partyId != null) {
-            log.info("유저 퇴장 감지 - User: {}, Party: {}", nickname, partyId);
+        if (userId == null || partyId == null) return;
 
-            // 2. Redis에서 해당 유저의 전체 위치 데이터 조회해서 community 서버에 DB 저장 요청
-            List<String> locations = hikingTrackService.getAndClearLocations(partyId, userId);
+        log.info("유저 퇴장 감지 - User: {}, Party: {}", nickname, partyId);
 
-            if (locations != null && !locations.isEmpty()) {
-                HikingUserLocationsDto locationsDto=HikingUserLocationsDto.builder()
-                        .partyId(partyId)
-                        .userId(userId)
-                        .locations(locations)
-                        .build();
-
-                rabbitTemplate.convertAndSend("santeut.hiking.topic", "location.save", locationsDto);
-                log.info("[RabbitMQ 전송 완료] Party: {}, User: {}, 큐 적재 완료", partyId, userId);
-
-            }
-
-            // 메세지 보내기
-            HikingMessage hikingMessage = new HikingMessage();
-            hikingMessage.setType(HikingMessage.MessageType.LEAVE);
-
-            hikingMessage.setUserId(Long.valueOf(userId));
-            hikingMessage.setNickname(nickname);
-            hikingMessage.setPartyId(Long.valueOf(partyId));
-            hikingMessage.setMessage(nickname + "님이 등산에서 퇴장하셨습니다.");
-
-            // RabbitMQ 브로커를 통해 남은 구독자들에게 퇴장 알림 발송
-            messagingTemplate.convertAndSend("/topic/room." + partyId, hikingMessage);
+        // 2. 정상 퇴장 유무 확인(세션 삭제되었다면 정상퇴장)
+        if (!hikingSessionService.exists(partyId, userId)) {
+            log.debug("이미 정상 퇴장 처리된 세션, disconnect 무시 - Party: {}, User: {}", partyId, userId);
+            return;
         }
+
+        // 3. 비정상 퇴장이면 유예 시간 주기
+        log.info("비정상 종료 감지 - User: {}, Party: {}", nickname, partyId);
+        hikingSessionService.handleDisconnect(partyId, userId);
+
+        // 4. 퇴장 메세지 브로드캐스트
+        HikingMessage hikingMessage = new HikingMessage();
+        hikingMessage.setType(HikingMessage.MessageType.LEAVE);
+        hikingMessage.setUserId(Long.valueOf(userId));
+        hikingMessage.setNickname(nickname);
+        hikingMessage.setPartyId(Long.valueOf(partyId));
+        hikingMessage.setMessage(nickname + "님이 등산에서 퇴장하셨습니다.");
+
+        // RabbitMQ 브로커를 통해 남은 구독자들에게 퇴장 알림 발송
+        messagingTemplate.convertAndSend("/topic/room." + partyId, hikingMessage);
     }
 }
 

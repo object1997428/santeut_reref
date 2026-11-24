@@ -23,6 +23,7 @@ public class HikingMessage {
     public enum MessageType {
         ENTER,
         LEAVE,
+        DISCONNECT,
         LOCATION,           // 위치
         HEALTH_WARNING,     // 건강 위험 신호
         OFF_ROUTE           // 경로 이탈

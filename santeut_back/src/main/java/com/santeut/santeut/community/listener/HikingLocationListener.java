@@ -50,6 +50,7 @@ public class HikingLocationListener {
 //            System.exit(1);
 
             // 2. RabbitMQ에게 ACK 전달해서 큐에서 메세지 지우기
+            // false: 일괄처리 하지 않고, 이 메세지만 ACK처리
             channel.basicAck(deliveryTag, false);
             log.info("[ACK 처리 완료] 데이터 안전하게 DB 저장 및 큐에서 제거됨");
 
@@ -59,6 +60,7 @@ public class HikingLocationListener {
                     dto.getPartyId(), dto.getUserId(), dto.getLocations());
 
             // 3. 에러 발생 시, RabbitMQ에게 NACK 전달
+            // b: 일괄처리 하지 않고, 이 메세지만 NACK 처리
             // 무한 루프 방지를 위해서 b1(다시 큐에 넣을지 여부)를 false
             channel.basicNack(deliveryTag,false,false);
         }
