@@ -7,6 +7,7 @@ import com.santeut.santeut.hiking.service.HikingSessionService;
 import com.santeut.santeut.hiking.service.HikingTrackService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
@@ -49,7 +50,7 @@ public class HikingController {
         log.info("입장 완료 - User: {}, Party: {}", hikingMessage.getNickname(), hikingMessage.getPartyId());
     }
 
-    @MessageMapping("/party/location")
+    @MessageMapping("/party/location/v1")
     public void sendMessage(@Payload HikingMessage hikingMessage, SimpMessageHeaderAccessor accessor) {
 
         // 1. 위치 데이터 redis 저장
@@ -57,6 +58,7 @@ public class HikingController {
         Integer partyId = (Integer) accessor.getSessionAttributes().get("partyId");
         Double lat = hikingMessage.getLat();
         Double lng = hikingMessage.getLng();
+
 
         if (lat != null && lng != null) {
             long now = System.currentTimeMillis();
@@ -70,6 +72,37 @@ public class HikingController {
         // 2. 파티의 다른 유저들에게 브로드 캐스트
         // StompBrokerRelay로 전송
         messagingTemplate.convertAndSend("/topic/party." + hikingMessage.getPartyId(), hikingMessage);
+    }
+
+
+    @MessageMapping("/party/location/v2")
+    public void sendMessage_v2(@Payload HikingMessage hikingMessage, SimpMessageHeaderAccessor accessor) {
+
+        Integer userId = (Integer) accessor.getSessionAttributes().get("userId");
+        Integer partyId = (Integer) accessor.getSessionAttributes().get("partyId");
+        Double lat = hikingMessage.getLat();
+        Double lng = hikingMessage.getLng();
+
+        // 1. 파티의 다른 유저들에게 브로드 캐스트: Redis 상태와 상관없이 실시간 위치 공유
+        // StompBrokerRelay로 전송
+        messagingTemplate.convertAndSend("/topic/party." + hikingMessage.getPartyId(), hikingMessage);
+
+
+        // 2. 위치 데이터 redis 저장
+        if(lat == null || lng == null){
+            log.warn("위치 데이터 누락! Party: {}, User: {}", partyId, userId);
+            return;
+        }
+
+        try {
+            long now = System.currentTimeMillis();
+            hikingTrackService.saveLocation(partyId, userId, lat, lng);
+            hikingSessionService.updateLocation(partyId,userId,lat,lng,now);
+        } catch (DataAccessException e) {
+            log.error("[Redis 저장 실패] 위치 공유는 완료, 경로 기록 누락 party={} user={} cause={}",
+                    partyId, userId, e.getMostSpecificCause().getMessage());
+        }
+
     }
 
     @MessageMapping("/party/exit")
